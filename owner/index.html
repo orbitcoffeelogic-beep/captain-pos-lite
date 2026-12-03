@@ -12,7 +12,39 @@
   <title>Captain Coffee — Dashboard Owner & Audit</title>
 </head>
 <body>
-  <header class="topbar">
+  <!-- GERBANG OTORISASI PIN 3 AKUN (SISTEM SAMA DENGAN LAPKEU) -->
+  <div id="loginGate" class="login-gate">
+    <div class="login-card">
+      <div style="text-align:center">
+        <span class="login-kicker">Captain Coffee • Portal Owner</span>
+        <h2 style="margin:8px 0 4px;font-size:20px;font-weight:800">Masuk Dashboard Monitor Owner</h2>
+        <p class="muted" style="margin:0;font-size:12px">Gunakan PIN akun portal yang sama dengan <strong>Laporan Keuangan (LapKeu)</strong>.</p>
+      </div>
+
+      <div class="account-grid">
+        <div class="account-pill"><strong>🛡️ Supervisor</strong><span>Pengelola</span></div>
+        <div class="account-pill"><strong>👁️ Mr. Agung</strong><span>Owner 1</span></div>
+        <div class="account-pill"><strong>👁️ Mrs. Kiki</strong><span>Owner 2</span></div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <label for="loginPinInput" class="kpi-label" style="display:block">PIN Akses Portal</label>
+        <input id="loginPinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" class="input mono" style="width:100%;font-size:16px;text-align:center;letter-spacing:0.2em;padding:10px 12px" placeholder="Masukkan PIN..." onkeydown="if(event.key==='Enter')submitOwnerLogin()" />
+        <button type="button" id="btnLoginSubmit" class="btn btn-primary" style="width:100%;padding:10px 14px;font-size:13px" onclick="submitOwnerLogin()">🔓 Masuk &amp; Muat Data</button>
+        <div id="loginFeedback" class="login-feedback">PIN kasir/barista ditolak otomatis. Hanya 3 akun portal yang diizinkan.</div>
+      </div>
+
+      <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);text-align:center">
+        <button type="button" class="btn" style="font-size:11px;padding:4px 9px" onclick="toggleLoginUrlBox()">⚙️ Koneksi Backend GAS</button>
+        <div id="loginUrlBox" class="hidden" style="margin-top:8px;text-align:left">
+          <label class="kpi-label" style="display:block;margin-bottom:4px">URL Web App (/exec)</label>
+          <input id="loginGasUrlInput" class="input mono" style="width:100%;font-size:11px" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <header id="appHeader" class="topbar hidden">
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <div class="brand"><span>CAPTAIN COFFEE</span><span class="brand-badge">OWNER</span></div>
       <nav class="tabs">
@@ -25,13 +57,15 @@
         <button class="tab-btn" data-tab="config" onclick="switchTab('config')">⚙️ Cloud</button>
       </nav>
     </div>
-    <div style="display:flex;align-items:center;gap:8px">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <span id="ownerViewerBadge" class="viewer-pill hidden">-</span>
       <span id="ownerSyncStatus" class="mono" style="font-size:11px;color:#94a3b8">Memuat...</span>
       <button class="btn btn-primary" onclick="refreshAll(true)">🔄 Refresh</button>
+      <button class="btn btn-lock" onclick="logoutOwnerSession()" title="Kunci kembali dashboard">🔒 Keluar</button>
     </div>
   </header>
 
-  <main class="container">
+  <main id="appMain" class="container hidden">
     <!-- TAB 1: OVERVIEW & 30-DAY ANALYTICS -->
     <section id="tab-overview">
       <div class="grid-4">
@@ -196,9 +230,10 @@
             <label class="kpi-label" style="display:block;margin-bottom:4px">URL Web App (/exec)</label>
             <input id="cfgGasUrl" class="input mono" style="width:100%" />
           </div>
-          <div>
-            <label class="kpi-label" style="display:block;margin-bottom:4px">PIN Akses Sinkronisasi (Supervisor / Kru)</label>
-            <input id="cfgOwnerPin" type="password" inputmode="numeric" class="input mono" style="width:100%" placeholder="Masukkan PIN Supervisor / Kru untuk akses data..." />
+          <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px">
+            <div class="kpi-label">Otorisasi Aktif (3 Akun LapKeu)</div>
+            <div id="cfgViewerInfo" style="font-size:12px;font-weight:700;margin-top:3px">Belum masuk</div>
+            <div class="muted" style="font-size:11px;margin-top:2px">Ganti PIN dilakukan oleh Supervisor melalui menu ⚙️ Pengaturan di portal LapKeu.</div>
           </div>
           <div style="display:flex;gap:8px">
             <button class="btn btn-primary" onclick="saveOwnerConfig()">💾 Simpan & Muat Ulang</button>
@@ -209,18 +244,6 @@
       </div>
     </section>
   </main>
-
-  <div id="ownerPinModal" class="hidden" style="position:fixed;inset:0;z-index:90;background:rgba(15,23,42,0.68);display:flex;align-items:center;justify-content:center;padding:16px">
-    <div class="card" style="width:100%;max-width:400px;background:#fff;box-shadow:0 20px 40px rgba(15,23,42,0.28)">
-      <h3 style="margin:0 0 6px 0">🔒 Otorisasi Dashboard Owner</h3>
-      <p class="muted" style="margin:0 0 10px 0;font-size:13px">Keamanan API aktif (`require_get_pin = TRUE`). Masukkan PIN Supervisor / Kru yang aktif:</p>
-      <input id="ownerPinModalInput" type="password" inputmode="numeric" class="input mono" style="width:100%;margin-bottom:12px" placeholder="Masukkan PIN..." onkeydown="if(event.key==='Enter')submitOwnerPinModal()" />
-      <div style="display:flex;gap:8px;justify-content:flex-end">
-        <button type="button" class="btn btn-primary" onclick="submitOwnerPinModal()">Simpan &amp; Muat Ulang</button>
-        <button type="button" class="btn" onclick="closeOwnerPinModal()">Batal</button>
-      </div>
-    </div>
-  </div>
 
   <div id="toastHost"></div>
   <script src="app.js"></script>

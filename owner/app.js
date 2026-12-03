@@ -1,12 +1,15 @@
 /* CAPTAIN COFFEE — OWNER DASHBOARD & AUDIT ENGINE (v1.0-owner) */
 'use strict';
 
-const OWNER_VERSION = 'v1.1-owner';
+const OWNER_VERSION = 'v1.2-owner-auth';
+const PIN_SESSION_KEY = 'CAPTAIN_OWNER_PORTAL_PIN';
 const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzLa2QzC2FMgCYWOeroreDWTaXFY8UR9dTikqaohMEFKD8KZMfjiFhNy_ywnxZaV_A6/exec';
 
 let SCRIPT_URL = localStorage.getItem('CAPTAIN_GAS_URL') || DEFAULT_SCRIPT_URL;
-let ownerPin = localStorage.getItem('CAPTAIN_OWNER_PIN') || localStorage.getItem('CAPTAIN_STAFF_PIN') || '';
-let _ownerPinModalPrompted = false;
+let sessionPin = '';
+try { sessionPin = sessionStorage.getItem(PIN_SESSION_KEY) || ''; } catch (_) {}
+let activeViewer = null;
+let isUnlocked = false;
 let currentTab = 'overview';
 let lastDataVersion = 0;
 let lastServerApiVersion = '-';
@@ -180,84 +183,162 @@ function computeActiveShiftMetrics() {
   return { cutoff: cut, cashSales, nonCashSales, totalRevenue: cashSales + nonCashSales };
 }
 
-function appendOwnerPinQuery(url) {
-  const p = String(ownerPin || '').trim();
-  if (!p || /[?&](staff_pin|pin)=/i.test(url)) return url;
-  return `${url}${url.includes('?') ? '&' : '?'}staff_pin=${encodeURIComponent(p)}`;
+function setLoginFeedback(msg, type = '') {
+  const fb = document.getElementById('loginFeedback');
+  if (!fb) return;
+  fb.textContent = msg;
+  fb.className = 'login-feedback' + (type ? ' ' + type : '');
 }
 
-function openOwnerPinModal() {
-  const m = document.getElementById('ownerPinModal');
-  const inp = document.getElementById('ownerPinModalInput');
-  if (m) m.classList.remove('hidden');
+function toggleLoginUrlBox() {
+  const box = document.getElementById('loginUrlBox');
+  const inp = document.getElementById('loginGasUrlInput');
+  if (!box) return;
+  box.classList.toggle('hidden');
+  if (!box.classList.contains('hidden') && inp) inp.value = SCRIPT_URL;
+}
+
+function updateViewerUI() {
+  const badge = document.getElementById('ownerViewerBadge');
+  const cfgInfo = document.getElementById('cfgViewerInfo');
+  if (!activeViewer) {
+    if (badge) { badge.textContent = '-'; badge.classList.add('hidden'); }
+    if (cfgInfo) cfgInfo.textContent = 'Belum masuk';
+    return;
+  }
+  const icon = activeViewer.role === 'SUPERVISOR' ? '🛡️' : '👁️';
+  const label = `${icon} ${activeViewer.name || 'Owner'} (${activeViewer.roleLabel || activeViewer.role || 'Portal'})`;
+  if (badge) {
+    badge.textContent = label;
+    badge.classList.remove('hidden');
+  }
+  if (cfgInfo) cfgInfo.textContent = label;
+}
+
+function unlockDashboardUI() {
+  isUnlocked = true;
+  document.getElementById('loginGate')?.classList.add('hidden');
+  document.getElementById('appHeader')?.classList.remove('hidden');
+  document.getElementById('appMain')?.classList.remove('hidden');
+  updateViewerUI();
+}
+
+function logoutOwnerSession(reasonMsg = '') {
+  isUnlocked = false;
+  sessionPin = '';
+  activeViewer = null;
+  lastDataVersion = 0;
+  lastSyncText = '-';
+  if (pollTimerId) { clearInterval(pollTimerId); pollTimerId = null; }
+  try { sessionStorage.removeItem(PIN_SESSION_KEY); } catch (_) {}
+
+  ownerState.orders = [];
+  ownerState.pengeluaran = [];
+  ownerState.kasbon = [];
+  ownerState.arsip = [];
+  ownerState.settlements = [];
+  ownerState.auditLog = [];
+  ownerState.archiveLoaded = false;
+
+  const auditPin = document.getElementById('auditPin');
+  if (auditPin) auditPin.value = '';
+  const auditTbody = document.getElementById('auditTbody');
+  if (auditTbody) auditTbody.innerHTML = '<tr><td colspan="7" class="text-center muted">Masukkan PIN Supervisor lalu klik Muat Audit Log.</td></tr>';
+
+  updateViewerUI();
+  document.getElementById('appHeader')?.classList.add('hidden');
+  document.getElementById('appMain')?.classList.add('hidden');
+  document.getElementById('loginGate')?.classList.remove('hidden');
+
+  const inp = document.getElementById('loginPinInput');
   if (inp) {
-    inp.value = ownerPin || '';
-    setTimeout(() => { try { inp.focus(); inp.select(); } catch (_) {} }, 20);
+    inp.value = '';
+    setTimeout(() => { try { inp.focus(); } catch (_) {} }, 30);
+  }
+  if (reasonMsg) setLoginFeedback('🔒 ' + reasonMsg, 'err');
+  else setLoginFeedback('Masukkan PIN Supervisor / Mr. Agung / Mrs. Kiki untuk membuka dashboard.', '');
+}
+
+async function submitOwnerLogin() {
+  const urlInp = document.getElementById('loginGasUrlInput');
+  const candidateUrl = String(urlInp?.value || '').trim();
+  if (candidateUrl && candidateUrl.startsWith('https://')) {
+    SCRIPT_URL = candidateUrl;
+    try { localStorage.setItem('CAPTAIN_GAS_URL', candidateUrl); } catch (_) {}
+  }
+
+  const inp = document.getElementById('loginPinInput');
+  const btn = document.getElementById('btnLoginSubmit');
+  const pin = String(inp?.value || '').trim();
+  if (!pin) {
+    setLoginFeedback('⚠️ Masukkan PIN terlebih dahulu.', 'err');
+    return;
+  }
+
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Memverifikasi PIN...'; }
+  setLoginFeedback('⏳ Menghubungi server & memeriksa otorisasi 3 akun...', '');
+
+  try {
+    const ok = await fetchCloud(true, false, pin);
+    if (!ok) return;
+    sessionPin = pin;
+    try { sessionStorage.setItem(PIN_SESSION_KEY, sessionPin); } catch (_) {}
+    if (inp) inp.value = '';
+    setLoginFeedback('✅ Akses diberikan.', 'ok');
+    unlockDashboardUI();
+    startPolling();
+  } catch (err) {
+    setLoginFeedback('❌ ' + (err.message || err), 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔓 Masuk & Muat Data'; }
   }
 }
 
-function closeOwnerPinModal() {
-  const m = document.getElementById('ownerPinModal');
-  if (m) m.classList.add('hidden');
-}
-
-function submitOwnerPinModal() {
-  const inp = document.getElementById('ownerPinModalInput');
-  const val = String(inp?.value || '').trim();
-  if (!val) return showToast('Masukkan PIN terlebih dahulu', 'err');
-  ownerPin = val;
-  try { localStorage.setItem('CAPTAIN_OWNER_PIN', ownerPin); } catch (_) {}
-  _ownerPinModalPrompted = false;
-  closeOwnerPinModal();
-  const cfgPin = document.getElementById('cfgOwnerPin');
-  if (cfgPin) cfgPin.value = ownerPin;
-  refreshAll(true);
-}
-
 // ============================================================================
-// CLOUD FETCH (FULL + sinceVer FAST POLL)
+// CLOUD FETCH (OWNER PORTAL SYNC — 3 AKUN LAPKEU + sinceVer FAST POLL)
 // ============================================================================
-async function fetchCloud(isFull = false, showNotify = false) {
-  if (isFetching || !SCRIPT_URL || SCRIPT_URL.includes('TEMPEL_URL')) return;
+async function fetchCloud(isFull = false, showNotify = false, overridePin = '') {
+  const pinToUse = String(overridePin || sessionPin || '').trim();
+  if (!pinToUse || isFetching || !SCRIPT_URL || SCRIPT_URL.includes('TEMPEL_URL')) return false;
   if (!navigator.onLine) {
     setSyncStatus('Offline', '#f59e0b');
-    return;
+    if (overridePin) throw new Error('Perangkat sedang offline. Sambungkan internet untuk login.');
+    return false;
   }
   isFetching = true;
   if (showNotify) setSyncStatus('Menyinkronkan...', '#38bdf8');
   try {
     const sep = SCRIPT_URL.includes('?') ? '&' : '?';
-    let url = isFull
-      ? `${SCRIPT_URL}${sep}full=1&t=${Date.now()}`
-      : `${SCRIPT_URL}${sep}fast=1&t=${Date.now()}`;
+    const mode = isFull ? 'full' : 'fast';
+    let url = `${SCRIPT_URL}${sep}action=OWNER_PORTAL_SYNC&mode=${mode}&pin=${encodeURIComponent(pinToUse)}&t=${Date.now()}`;
     if (!isFull && lastDataVersion > 0) url += `&sinceVer=${lastDataVersion}`;
-    url = appendOwnerPinQuery(url);
 
     const ctrl = new AbortController();
     const tid = setTimeout(() => ctrl.abort(), isFull ? 25000 : 14000);
     const res = await fetch(url, { redirect: 'follow', cache: 'no-cache', signal: ctrl.signal });
     clearTimeout(tid);
     const data = await res.json();
-    if (data.status === 'unauthorized') {
-      setSyncStatus('Butuh PIN', '#f59e0b');
-      if (showNotify) showToast(data.message || 'PIN Supervisor / Kru diperlukan untuk sinkronisasi', 'err');
-      if (!_ownerPinModalPrompted) {
-        _ownerPinModalPrompted = true;
-        openOwnerPinModal();
+    if (data.status === 'unauthorized' || data.status === 'error') {
+      const errMsg = data.message || 'PIN tidak dikenali atau akun tidak memiliki hak akses Portal Owner.';
+      if (!overridePin && isUnlocked) {
+        logoutOwnerSession(errMsg);
+        return false;
       }
-      return;
+      throw new Error(errMsg);
     }
     if (data.status !== 'success') throw new Error(data.message || 'Gagal memuat data');
 
+    if (data.viewer) activeViewer = data.viewer;
     if (data.version) lastServerApiVersion = String(data.version);
     if (Number(data.dataVersion) > 0) lastDataVersion = Number(data.dataVersion);
 
-    // Ultra-fast unchanged response (server tidak perlu buka Spreadsheet!)
+    // Ultra-fast unchanged response (tetap terverifikasi PIN portal)
     if (data.unchanged === true) {
       const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       setSyncStatus(`v${lastServerApiVersion} • Ver ${lastDataVersion} • ${nowStr}`, '#34d399');
+      updateViewerUI();
       updateConfigDiag();
-      return;
+      return true;
     }
 
     if (Number(data.lastSettlementMs) > 0) ownerState.lastSettlementMs = Number(data.lastSettlementMs);
@@ -288,30 +369,39 @@ async function fetchCloud(isFull = false, showNotify = false) {
     lastSyncText = data.lastSync || new Date().toLocaleTimeString('id-ID');
     setSyncStatus(`v${lastServerApiVersion} • Ver ${lastDataVersion || '-'} • ${lastSyncText}`, '#34d399');
 
+    updateViewerUI();
     renderCurrentTab();
     updateConfigDiag();
     if (showNotify) showToast(`✓ Data diperbarui (${ownerState.orders.length} order, ${ownerState.pengeluaran.length} pengeluaran)`, 'ok');
+    return true;
   } catch (err) {
     setSyncStatus('Gagal Sync', '#fb7185');
+    if (overridePin) throw err;
     if (showNotify) showToast('⚠️ Gagal tarik data: ' + (err.message || err), 'err');
+    return false;
   } finally {
     isFetching = false;
   }
 }
 
 function refreshAll(showNotify = false) {
+  if (!sessionPin) return;
   lastDataVersion = 0; // paksa ambil data lengkap
   fetchCloud(true, showNotify);
 }
 
 async function loadArchive(btn) {
-  if (!SCRIPT_URL || SCRIPT_URL.includes('TEMPEL_URL')) return;
+  if (!sessionPin || !SCRIPT_URL || SCRIPT_URL.includes('TEMPEL_URL')) return;
   const origText = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Memuat Arsip...'; }
   try {
     const sep = SCRIPT_URL.includes('?') ? '&' : '?';
-    const res = await fetch(appendOwnerPinQuery(`${SCRIPT_URL}${sep}action=GET_ARCHIVE_HISTORY&t=${Date.now()}`), { redirect: 'follow', cache: 'no-cache' });
+    const res = await fetch(`${SCRIPT_URL}${sep}action=OWNER_PORTAL_SYNC&mode=archive&pin=${encodeURIComponent(sessionPin)}&t=${Date.now()}`, { redirect: 'follow', cache: 'no-cache' });
     const data = await res.json();
+    if (data.status === 'unauthorized') {
+      logoutOwnerSession(data.message || 'Sesi PIN tidak valid.');
+      return;
+    }
     if (data.status !== 'success') throw new Error(data.message || 'Gagal memuat arsip');
 
     let addedOrders = 0, addedExp = 0;
@@ -797,12 +887,10 @@ async function loadAuditData() {
 
   try {
     const sep = SCRIPT_URL.includes('?') ? '&' : '?';
-    const url = `${SCRIPT_URL}${sep}action=AUDIT_DATA&staff_pin=${encodeURIComponent(pin)}&includeArchive=${includeArchive ? '1' : '0'}&limit=500&t=${Date.now()}`;
+    const url = `${SCRIPT_URL}${sep}action=AUDIT_DATA&strictSupervisor=1&staff_pin=${encodeURIComponent(pin)}&includeArchive=${includeArchive ? '1' : '0'}&limit=500&t=${Date.now()}`;
     const res = await fetch(url, { redirect: 'follow', cache: 'no-cache' });
     const data = await res.json();
-    if (data.status !== 'success') throw new Error(data.message || 'PIN ditolak atau gagal memuat audit');
-    ownerPin = pin;
-    try { localStorage.setItem('CAPTAIN_OWNER_PIN', ownerPin); } catch (_) {}
+    if (data.status !== 'success') throw new Error(data.message || 'PIN Supervisor ditolak atau gagal memuat audit');
 
     ownerState.auditLog = Array.isArray(data.auditLog) ? data.auditLog : [];
     if (Array.isArray(data.settlements)) ownerState.settlements = data.settlements;
@@ -899,8 +987,7 @@ function exportSettlementCsv() {
 function updateConfigDiag() {
   const input = document.getElementById('cfgGasUrl');
   if (input && document.activeElement !== input) input.value = SCRIPT_URL;
-  const pinInput = document.getElementById('cfgOwnerPin');
-  if (pinInput && document.activeElement !== pinInput) pinInput.value = ownerPin || '';
+  updateViewerUI();
   const diag = document.getElementById('cfgDiag');
   if (diag) {
     diag.textContent = `App ${OWNER_VERSION} | API v${lastServerApiVersion} | DataVer ${lastDataVersion || '-'} | Order: ${ownerState.orders.length} | Pengeluaran: ${ownerState.pengeluaran.length} | Kasbon: ${ownerState.kasbon.length} | Arsip: ${ownerState.archiveLoaded ? 'Termuat' : '35h aktif'} | Sync: ${lastSyncText}`;
@@ -913,14 +1000,8 @@ function saveOwnerConfig() {
     showToast('URL Web App harus diawali https://', 'err');
     return;
   }
-  const newPin = (document.getElementById('cfgOwnerPin')?.value || '').trim();
   SCRIPT_URL = url;
   localStorage.setItem('CAPTAIN_GAS_URL', url);
-  if (newPin) {
-    ownerPin = newPin;
-    try { localStorage.setItem('CAPTAIN_OWNER_PIN', ownerPin); } catch (_) {}
-    _ownerPinModalPrompted = false;
-  }
   lastDataVersion = 0;
   showToast('✓ Pengaturan disimpan, memuat ulang data...', 'ok');
   fetchCloud(true, true);
@@ -947,26 +1028,48 @@ function setText(id, text) {
 function startPolling() {
   if (pollTimerId) clearInterval(pollTimerId);
   pollTimerId = setInterval(() => {
-    if (document.visibilityState === 'visible' && navigator.onLine) {
+    if (isUnlocked && sessionPin && document.visibilityState === 'visible' && navigator.onLine) {
       fetchCloud(false, false);
     }
   }, 15000);
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   applyQuickRange('today', 'sStart', 'sEnd', 'sq');
   applyQuickRange('today', 'eStart', 'eEnd', 'eq');
   updateConfigDiag();
-  fetchCloud(true, false);
-  startPolling();
+
+  const loginUrlInp = document.getElementById('loginGasUrlInput');
+  if (loginUrlInp) loginUrlInp.value = SCRIPT_URL;
+
+  if (sessionPin) {
+    setLoginFeedback('⏳ Memulihkan sesi PIN aktif...', '');
+    try {
+      const ok = await fetchCloud(true, false, sessionPin);
+      if (ok) {
+        unlockDashboardUI();
+        startPolling();
+      } else {
+        logoutOwnerSession('Sesi tidak valid. Silakan masuk ulang.');
+      }
+    } catch (err) {
+      logoutOwnerSession((err && err.message) ? err.message : 'Sesi berakhir. Silakan masuk ulang.');
+    }
+  } else {
+    const inp = document.getElementById('loginPinInput');
+    if (inp) setTimeout(() => { try { inp.focus(); } catch (_) {} }, 50);
+  }
 
   window.addEventListener('online', () => {
+    if (!isUnlocked || !sessionPin) return;
     setSyncStatus('Online — Menyinkronkan...', '#38bdf8');
     fetchCloud(false, false);
   });
-  window.addEventListener('offline', () => setSyncStatus('Offline', '#f59e0b'));
+  window.addEventListener('offline', () => {
+    if (isUnlocked) setSyncStatus('Offline', '#f59e0b');
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && navigator.onLine) fetchCloud(false, false);
+    if (isUnlocked && sessionPin && document.visibilityState === 'visible' && navigator.onLine) fetchCloud(false, false);
   });
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
