@@ -15,31 +15,15 @@
   <!-- GERBANG OTORISASI PIN 3 AKUN (SISTEM SAMA DENGAN LAPKEU) -->
   <div id="loginGate" class="login-gate">
     <div class="login-card">
-      <div style="text-align:center">
-        <span class="login-kicker">Captain Coffee • Portal Owner</span>
-        <h2 style="margin:8px 0 4px;font-size:20px;font-weight:800">Masuk Dashboard Monitor Owner</h2>
-        <p class="muted" style="margin:0;font-size:12px">Gunakan PIN akun portal yang sama dengan <strong>Laporan Keuangan (LapKeu)</strong>.</p>
+      <div style="text-align:center;margin-bottom:16px">
+        <h2 style="margin:0 0 4px;font-size:18px;font-weight:800">Captain Coffee</h2>
+        <p class="muted" style="margin:0;font-size:12px">Masukkan PIN</p>
       </div>
 
-      <div class="account-grid">
-        <div class="account-pill"><strong>🛡️ Supervisor</strong><span>Pengelola</span></div>
-        <div class="account-pill"><strong>👁️ Mr. Agung</strong><span>Owner 1</span></div>
-        <div class="account-pill"><strong>👁️ Mrs. Kiki</strong><span>Owner 2</span></div>
-      </div>
-
-      <div style="display:flex;flex-direction:column;gap:8px">
-        <label for="loginPinInput" class="kpi-label" style="display:block">PIN Akses Portal</label>
-        <input id="loginPinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" class="input mono" style="width:100%;font-size:16px;text-align:center;letter-spacing:0.2em;padding:10px 12px" placeholder="Masukkan PIN..." onkeydown="if(event.key==='Enter')submitOwnerLogin()" />
-        <button type="button" id="btnLoginSubmit" class="btn btn-primary" style="width:100%;padding:10px 14px;font-size:13px" onclick="submitOwnerLogin()">🔓 Masuk &amp; Muat Data</button>
-        <div id="loginFeedback" class="login-feedback">PIN kasir/barista ditolak otomatis. Hanya 3 akun portal yang diizinkan.</div>
-      </div>
-
-      <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);text-align:center">
-        <button type="button" class="btn" style="font-size:11px;padding:4px 9px" onclick="toggleLoginUrlBox()">⚙️ Koneksi Backend GAS</button>
-        <div id="loginUrlBox" class="hidden" style="margin-top:8px;text-align:left">
-          <label class="kpi-label" style="display:block;margin-bottom:4px">URL Web App (/exec)</label>
-          <input id="loginGasUrlInput" class="input mono" style="width:100%;font-size:11px" />
-        </div>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <input id="loginPinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="off" class="input mono" style="width:100%;font-size:18px;text-align:center;letter-spacing:0.25em;padding:10px 12px" placeholder="••••" onkeydown="if(event.key==='Enter')submitOwnerLogin()" />
+        <button type="button" id="btnLoginSubmit" class="btn btn-primary" style="width:100%;padding:10px 14px;font-size:13px" onclick="submitOwnerLogin()">Masuk</button>
+        <div id="loginFeedback" class="login-feedback" style="text-align:center"></div>
       </div>
     </div>
   </div>

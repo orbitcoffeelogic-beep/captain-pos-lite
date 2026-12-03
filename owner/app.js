@@ -190,14 +190,6 @@ function setLoginFeedback(msg, type = '') {
   fb.className = 'login-feedback' + (type ? ' ' + type : '');
 }
 
-function toggleLoginUrlBox() {
-  const box = document.getElementById('loginUrlBox');
-  const inp = document.getElementById('loginGasUrlInput');
-  if (!box) return;
-  box.classList.toggle('hidden');
-  if (!box.classList.contains('hidden') && inp) inp.value = SCRIPT_URL;
-}
-
 function updateViewerUI() {
   const badge = document.getElementById('ownerViewerBadge');
   const cfgInfo = document.getElementById('cfgViewerInfo');
@@ -255,28 +247,21 @@ function logoutOwnerSession(reasonMsg = '') {
     inp.value = '';
     setTimeout(() => { try { inp.focus(); } catch (_) {} }, 30);
   }
-  if (reasonMsg) setLoginFeedback('🔒 ' + reasonMsg, 'err');
-  else setLoginFeedback('Masukkan PIN Supervisor / Mr. Agung / Mrs. Kiki untuk membuka dashboard.', '');
+  if (reasonMsg) setLoginFeedback(reasonMsg, 'err');
+  else setLoginFeedback('', '');
 }
 
 async function submitOwnerLogin() {
-  const urlInp = document.getElementById('loginGasUrlInput');
-  const candidateUrl = String(urlInp?.value || '').trim();
-  if (candidateUrl && candidateUrl.startsWith('https://')) {
-    SCRIPT_URL = candidateUrl;
-    try { localStorage.setItem('CAPTAIN_GAS_URL', candidateUrl); } catch (_) {}
-  }
-
   const inp = document.getElementById('loginPinInput');
   const btn = document.getElementById('btnLoginSubmit');
   const pin = String(inp?.value || '').trim();
   if (!pin) {
-    setLoginFeedback('⚠️ Masukkan PIN terlebih dahulu.', 'err');
+    setLoginFeedback('Masukkan PIN terlebih dahulu.', 'err');
     return;
   }
 
-  if (btn) { btn.disabled = true; btn.textContent = '⏳ Memverifikasi PIN...'; }
-  setLoginFeedback('⏳ Menghubungi server & memeriksa otorisasi 3 akun...', '');
+  if (btn) { btn.disabled = true; btn.textContent = 'Memverifikasi...'; }
+  setLoginFeedback('', '');
 
   try {
     const ok = await fetchCloud(true, false, pin);
@@ -284,13 +269,13 @@ async function submitOwnerLogin() {
     sessionPin = pin;
     try { sessionStorage.setItem(PIN_SESSION_KEY, sessionPin); } catch (_) {}
     if (inp) inp.value = '';
-    setLoginFeedback('✅ Akses diberikan.', 'ok');
+    setLoginFeedback('', '');
     unlockDashboardUI();
     startPolling();
   } catch (err) {
-    setLoginFeedback('❌ ' + (err.message || err), 'err');
+    setLoginFeedback(err.message || String(err), 'err');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = '🔓 Masuk & Muat Data'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Masuk'; }
   }
 }
 
@@ -1039,11 +1024,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   applyQuickRange('today', 'eStart', 'eEnd', 'eq');
   updateConfigDiag();
 
-  const loginUrlInp = document.getElementById('loginGasUrlInput');
-  if (loginUrlInp) loginUrlInp.value = SCRIPT_URL;
-
   if (sessionPin) {
-    setLoginFeedback('⏳ Memulihkan sesi PIN aktif...', '');
+    setLoginFeedback('Memeriksa sesi...', '');
     try {
       const ok = await fetchCloud(true, false, sessionPin);
       if (ok) {
